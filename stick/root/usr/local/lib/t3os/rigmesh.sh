@@ -82,7 +82,9 @@ rigmesh_install_composer() {
       echo "rigmesh: Composer installer SHA-384 mismatch" >&2
       exit 1
     fi
-    php "$tmp/composer-setup.php" --install-dir=/usr/local/bin --filename=composer --2 --quiet
+    HOME="$tmp" COMPOSER_HOME="$tmp/composer" \
+      php "$tmp/composer-setup.php" --install-dir=/usr/local/bin --filename=composer --2 --quiet
+    test -x /usr/local/bin/composer
   )
 }
 
