@@ -261,8 +261,21 @@ EOF
 User=$ruser
 Group=$ruser
 EOF
+  local ts_env=/etc/t3os/tailscale.env
+  if [[ ! -f $ts_env ]]; then
+    cat >"$ts_env" <<EOF
+# Runtime Tailscale configuration applied by rigmesh-tailscale.service on boot.
+RIGMESH_TAILSCALE_ACCEPT_DNS=true
+RIGMESH_TAILSCALE_ACCEPT_ROUTES=false
+RIGMESH_TAILSCALE_SSH=0
+RIGMESH_TAILSCALE_SERVE_VNC=1
+EOF
+    chmod 0644 "$ts_env"
+  fi
   if [[ -d /run/systemd/system ]]; then
     systemctl daemon-reload
+    systemctl enable --now tailscaled.service >/dev/null 2>&1 || true
+    systemctl enable --now rigmesh-tailscale.service
     systemctl enable --now rigmesh-worker.service
   fi
 }

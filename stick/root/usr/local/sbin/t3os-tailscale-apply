@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ -r /etc/t3os/settings ]]; then
+  # shellcheck disable=SC1091
+  source /etc/t3os/settings
+fi
+if [[ -r /etc/t3os/tailscale.env ]]; then
+  # shellcheck disable=SC1091
+  source /etc/t3os/tailscale.env
+fi
+
+T3OS_USER=${T3OS_USER:-}
+RIGMESH_TAILSCALE_ACCEPT_DNS=${RIGMESH_TAILSCALE_ACCEPT_DNS:-true}
+RIGMESH_TAILSCALE_ACCEPT_ROUTES=${RIGMESH_TAILSCALE_ACCEPT_ROUTES:-false}
+RIGMESH_TAILSCALE_SSH=${RIGMESH_TAILSCALE_SSH:-0}
+RIGMESH_TAILSCALE_SERVE_VNC=${RIGMESH_TAILSCALE_SERVE_VNC:-1}
+
+if ! command -v tailscale >/dev/null 2>&1; then
+  exit 0
+fi
+if ! systemctl is-active --quiet tailscaled; then
+  exit 0
+fi
+
+if [[ -n $T3OS_USER ]]; then
+  tailscale set --operator="$T3OS_USER" >/dev/null 2>&1 || true
+fi
+tailscale set --auto-update >/dev/null 2>&1 || true
+
+read_backend_state() {
+  tailscale status --json 2>/dev/null | python3 -c 'import json, sys
+try:
+    print(json.load(sys.stdin).get("BackendState", ""))
+except Exception:
+    print("")' 2>/dev/null || true
+}
+
+ssh_flag=()
+if [[ $RIGMESH_TAILSCALE_SSH == "1" ]]; then
+  ssh_flag=(--ssh)
+fi
+
+state=$(read_backend_state)
+
+if [[ $state == "Stopped" ]]; then
+  up_args=(
+    --accept-dns="$RIGMESH_TAILSCALE_ACCEPT_DNS"
+    --accept-routes="$RIGMESH_TAILSCALE_ACCEPT_ROUTES"
+    --timeout=30s
+  )
+  if [[ -n $T3OS_USER ]]; then
+    up_args+=(--operator="$T3OS_USER")
+  fi
+  up_args+=("${ssh_flag[@]}")
+  tailscale up "${up_args[@]}" || true
+  state=$(read_backend_state)
+elif [[ $state == "NeedsLogin" || $state == "NoState" || -z $state ]]; then
+  if [[ -s /etc/t3os/tailscale-authkey && -x /usr/local/sbin/t3os-tailscale-join ]]; then
+    /usr/local/sbin/t3os-tailscale-join || true
+    state=$(read_backend_state)
+  fi
+fi
+
+if [[ $state != "Running" ]]; then
+  echo "rigmesh-tailscale: awaiting one-time login (run 'sudo tailscale up --operator=${T3OS_USER:-<user>}' or place an auth key in /etc/t3os/tailscale-authkey and start t3os-tailscale.service)"
+  exit 0
+fi
+
+tailscale set \
+  --accept-dns="$RIGMESH_TAILSCALE_ACCEPT_DNS" \
+  --accept-routes="$RIGMESH_TAILSCALE_ACCEPT_ROUTES" \
+  --auto-update || true
+if [[ $RIGMESH_TAILSCALE_SSH == "1" ]]; then
+  tailscale set --ssh=true || true
+fi
+if [[ $RIGMESH_TAILSCALE_SERVE_VNC == "1" ]]; then
+  tailscale serve --bg --tcp 5999 tcp://localhost:5999 >/dev/null 2>&1 || \
+    echo "rigmesh-tailscale: VNC serve skipped (enable Serve on tailnet if desired)"
+fi
+
+echo "rigmesh-tailscale: ready on tailscale0 (Rigmesh 45120/tcp, 45120/udp, 45121/udp permitted by t3os-firewall)"

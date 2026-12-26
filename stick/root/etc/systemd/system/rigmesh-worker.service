@@ -1,7 +1,7 @@
 [Unit]
 Description=Rigmesh worker daemon
-After=network-online.target t3os-firewall.service
-Wants=network-online.target
+After=network-online.target t3os-firewall.service tailscaled.service rigmesh-tailscale.service
+Wants=network-online.target tailscaled.service
 ConditionPathExists=/opt/rigmesh/bin/rigmesh
 
 [Service]

@@ -144,8 +144,22 @@ class RigmeshStaticTests(unittest.TestCase):
 
         worker_unit = (STICK / "root/etc/systemd/system/rigmesh-worker.service").read_text()
         self.assertIn("ExecStart=/usr/local/bin/rigmesh-worker", worker_unit)
+        self.assertIn("tailscaled.service", worker_unit)
+        self.assertIn("rigmesh-tailscale.service", worker_unit)
         self.assertNotIn("User=rigmesh", worker_unit)
         self.assertNotIn("PrivateTmp=yes", worker_unit)
+
+        ts_unit = (STICK / "root/etc/systemd/system/rigmesh-tailscale.service").read_text()
+        self.assertIn("ExecStart=/usr/local/sbin/t3os-tailscale-apply", ts_unit)
+        self.assertIn("Before=rigmesh-worker.service", ts_unit)
+
+        ts_apply = (STICK / "root/usr/local/sbin/t3os-tailscale-apply").read_text()
+        self.assertIn("RIGMESH_TAILSCALE_ACCEPT_DNS", ts_apply)
+        self.assertIn("RIGMESH_TAILSCALE_SERVE_VNC", ts_apply)
+        self.assertIn("tailscale set --auto-update", ts_apply)
+        self.assertIn("/etc/t3os/tailscale-authkey", ts_apply)
+        self.assertIn("rigmesh-tailscale.service", script)
+        self.assertIn("/etc/t3os/tailscale.env", script)
 
         worker_bin = (STICK / "root/usr/local/bin/rigmesh-worker").read_text()
         self.assertIn("--build-allow-remote", worker_bin)

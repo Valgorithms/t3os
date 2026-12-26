@@ -96,7 +96,20 @@ php bin/rigmesh discover --target <vm-ip-or-tailscale-ip>
 php bin/rigmesh pair-lan --join --target <vm-ip-or-tailscale-ip> --pin <6-digit-pin> --label <device-name>
 ```
 
-For cross-subnet or offline pairing, exchange JSON bundles with `rigmesh-ctl pair-offer --endpoint <vm-ip>:45120` and `pair-accept`. When running on Hyper-V `Default Switch`, the host reaches the VM directly over the virtual NAT network; join Tailscale (`sudo tailscale up`) or switch to an External Hyper-V vSwitch so other LAN/remote devices can reach it.
+For cross-subnet or offline pairing, exchange JSON bundles with `rigmesh-ctl pair-offer --endpoint <vm-ip>:45120` and `pair-accept`. When running on Hyper-V `Default Switch`, the host reaches the VM directly over the virtual NAT network; join Tailscale (or switch to an External Hyper-V vSwitch) so other LAN/remote devices can reach it.
+
+### Automatic Tailscale configuration
+
+`RIGMESH_PROFILE=1` enables `tailscaled.service` and `rigmesh-tailscale.service` (ordered before `rigmesh-worker.service`), reading defaults from `/etc/t3os/tailscale.env`:
+
+```sh
+RIGMESH_TAILSCALE_ACCEPT_DNS=true
+RIGMESH_TAILSCALE_ACCEPT_ROUTES=false
+RIGMESH_TAILSCALE_SSH=0
+RIGMESH_TAILSCALE_SERVE_VNC=1
+```
+
+On boot, `/usr/local/sbin/t3os-tailscale-apply` configures `--operator`, `--auto-update`, `--accept-dns`, `--accept-routes`, optional `--ssh`, and optional `tailscale serve` on TCP `5999`, automatically reconnecting if the node was stopped. For zero-touch enrollment on new ISO builds, save a reusable Tailscale auth key or OAuth secret via `stick/secret.sh tailscale` and set `TS_AUTHKEY_FILE`. On an already-installed VM, either authenticate once interactively (`sudo tailscale up --operator=$USER`) or place an auth key in `/etc/t3os/tailscale-authkey` (`0600`) and run `sudo systemctl start t3os-tailscale`.
 
 ## Security and provenance rules
 
