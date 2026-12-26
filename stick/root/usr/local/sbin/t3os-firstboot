@@ -258,7 +258,7 @@ step packages "installing packages (do not turn the PC off)"
 current=prepare_user
 prepare_user
 if [[ ${RIGMESH_PROFILE:-0} == 1 ]]; then
-  try_step rigmesh_setup "installing Rigmesh runtime"
+  rigmesh_firstboot_step
 fi
 # The agent screen and the dev tools take the longest, so the dev tools install next to the
 # other steps. Only two at a time: the Codex installer stops a download after 5 minutes,

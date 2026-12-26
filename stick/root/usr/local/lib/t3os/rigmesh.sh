@@ -106,3 +106,20 @@ rigmesh_setup() {
   rigmesh_toolchains
   rigmesh_php
 }
+
+rigmesh_firstboot_step() {
+  local stamp="$state/rigmesh_setup.done"
+  local log="$state/rigmesh_setup.log"
+  if [[ -e $stamp ]]; then
+    finished+=("installing Rigmesh runtime")
+    return 0
+  fi
+  status "installing Rigmesh runtime"
+  if (set -o pipefail; rigmesh_setup 2>&1 | tee "$log"); then
+    sync
+    touch "$stamp"
+    finished+=("installing Rigmesh runtime")
+  else
+    failed+=(rigmesh_setup)
+  fi
+}
