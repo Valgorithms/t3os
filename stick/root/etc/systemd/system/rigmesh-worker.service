@@ -1,0 +1,22 @@
+[Unit]
+Description=Rigmesh worker daemon
+After=network-online.target t3os-firewall.service
+Wants=network-online.target
+ConditionPathExists=/opt/rigmesh/bin/rigmesh
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/t3os/rigmesh-worker.env
+Environment=DISPLAY=:99
+WorkingDirectory=/var/lib/rigmesh
+ExecStart=/usr/local/bin/rigmesh-worker
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/rigmesh /tmp
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

@@ -14,6 +14,7 @@ rigmesh_user() {
   install -d -m 0750 -o "$ruser" -g "$ruser" /var/lib/rigmesh/workspaces
   install -d -m 0750 -o "$ruser" -g "$ruser" /var/lib/rigmesh/cache
   install -d -m 0700 -o "$ruser" -g "$ruser" /var/lib/rigmesh/identity
+  install -d -m 0700 -o "$ruser" -g "$ruser" /var/lib/rigmesh/state
 }
 
 rigmesh_toolchains() {
@@ -206,11 +207,73 @@ PY
   chown "$target_user:$target_user" "$target_home/.gemini/config/mcp_config.json"
 }
 
+rigmesh_install_repo() {
+  local repo_dir=${RIGMESH_DIR:-/opt/rigmesh}
+  local repo_url=${RIGMESH_REPO_URL:-https://github.com/Valgorithms/rigmesh.git}
+  if [[ ! -d $repo_dir/.git ]]; then
+    install -d -m 0755 "$repo_dir"
+    git clone --recursive "$repo_url" "$repo_dir"
+  fi
+  if [[ ! -f $repo_dir/vendor/autoload.php ]]; then
+    local tmp
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' RETURN
+    (
+      cd "$repo_dir" || exit 1
+      HOME="$tmp" COMPOSER_HOME="$tmp/composer" \
+        composer install --no-interaction --prefer-dist
+    )
+  fi
+  chmod -R a+rX "$repo_dir"
+  chmod 0755 "$repo_dir/bin/rigmesh"
+}
+
+rigmesh_configure_service() {
+  local ruser=${RIGMESH_USER:-rigmesh}
+  local state_dir=${RIGMESH_STATE_DIR:-/var/lib/rigmesh/state}
+  local workspaces=${RIGMESH_WORKSPACES:-/var/lib/rigmesh/workspaces}
+  install -d -m 0700 -o "$ruser" -g "$ruser" "$state_dir"
+  local prefs="$state_dir/desktop_prefs.json"
+  if [[ ! -f $prefs ]]; then
+    cat >"$prefs" <<EOF
+{
+  "schema": "rigmesh.desktop_prefs.v1",
+  "live_hid": true,
+  "unattended_control": true,
+  "lan_discovery_mode": "all",
+  "auto_refresh_lan_endpoints": true,
+  "ai_autonomy_tier": "full",
+  "agent_allow_clipboard": true,
+  "agent_file_root": "$workspaces",
+  "agent_exec_allowlist": [
+    "git", "php", "composer", "node", "npm", "python", "python3",
+    "rg", "ls", "whoami", "cmake", "ninja", "ffmpeg", "ffprobe",
+    "uname", "uptime", "df", "free"
+  ]
+}
+EOF
+    chown "$ruser:$ruser" "$prefs"
+    chmod 0600 "$prefs"
+  fi
+  install -d -m 0755 /etc/systemd/system/rigmesh-worker.service.d
+  cat >/etc/systemd/system/rigmesh-worker.service.d/10-user.conf <<EOF
+[Service]
+User=$ruser
+Group=$ruser
+EOF
+  if [[ -d /run/systemd/system ]]; then
+    systemctl daemon-reload
+    systemctl enable --now rigmesh-worker.service
+  fi
+}
+
 rigmesh_setup() {
   rigmesh_user
   rigmesh_toolchains
   rigmesh_php
   rigmesh_antigravity
+  rigmesh_install_repo
+  rigmesh_configure_service
 }
 
 rigmesh_firstboot_step() {

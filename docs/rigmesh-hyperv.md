@@ -5,8 +5,8 @@ The opt-in `RIGMESH_PROFILE=1` build adds a dedicated Rigmesh worker environment
 ## What `RIGMESH_PROFILE=1` changes
 
 - **Privacy default:** defaults `T3OS_INSTALL_PING=0` unless explicitly overridden (and `DO_NOT_TRACK=1` still disables it).
-- **Stricter LAN firewall:** replaces `/etc/t3os/firewall.nft` with `firewall.rigmesh.nft`. Loopback (`lo`) and `tailscale0` remain open, while private LAN networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`) reach only SSH (`22`), any explicitly configured `RIGMESH_ALLOWED_TCP` ports, and mDNS (`5353/udp`).
-- **Unprivileged worker account:** creates a locked system user (`RIGMESH_USER`, default `rigmesh`, no `sudo`) with `/var/lib/rigmesh` (`0750`), `/var/lib/rigmesh/workspaces` (`0750`), `/var/lib/rigmesh/cache` (`0750`), and `/var/lib/rigmesh/identity` (`0700`).
+- **Stricter LAN firewall:** replaces `/etc/t3os/firewall.nft` with `firewall.rigmesh.nft`. Loopback (`lo`) and `tailscale0` remain open, while private LAN networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`) reach only SSH (`22`), Rigmesh RM01 TCP (`45120`), any explicitly configured `RIGMESH_ALLOWED_TCP` ports, and `private_udp` (`5353` mDNS, `45120` RM01 UDP, `45121` LAN discovery/PIN pairing).
+- **Unprivileged worker account & systemd service:** creates a locked system user (`RIGMESH_USER`, default `rigmesh`, no `sudo`) with `/var/lib/rigmesh` (`0750`), `/var/lib/rigmesh/workspaces` (`0750`), `/var/lib/rigmesh/cache` (`0750`), `/var/lib/rigmesh/identity` (`0700`), and `/var/lib/rigmesh/state` (`0700`). Installs [Rigmesh](https://github.com/Valgorithms/rigmesh) to `/opt/rigmesh`, configures default remote-control preferences in `/var/lib/rigmesh/state/desktop_prefs.json`, and enables `rigmesh-worker.service` with the `rigmesh-ctl` wrapper.
 - **Runtime & build toolchains:** installs `cmake`, `ninja-build`, `libsodium-dev`, `libvulkan-dev`, PHP `8.6` CLI (`curl`, `mbstring`, `openssl`, `sockets`, `sodium`, `zip`, `zlib` — via apt when available, otherwise built from official `php.net` SHA-256-verified source), and Composer 2 (SHA-384 verified).
 - **Antigravity CLI (`agy`):** installs `agy` via `https://antigravity.google/cli/install.sh`, symlinks `~/.gemini/config/AGENTS.md` → `/etc/t3os/AGENTS.md`, registers the `desktop` MCP server in `~/.gemini/config/mcp_config.json`, adds `agy` to `t3os-update-agents`, and keeps `agy` processes protected from `t3os-space` sweeps.
 - **Agent guidance:** appends `AGENTS.rigmesh.md` to `/etc/t3os/AGENTS.md`.
@@ -71,10 +71,35 @@ id rigmesh
 sudo nft list table inet t3os
 ```
 
-Run `agy` once over SSH (or on the agent screen) to complete Google sign-in, and verify MCP registration with `agy mcp list`. Then run `php components/rigmesh-env/bin/rigmesh-env doctor` inside your [Rigmesh](https://github.com/Valgorithms/rigmesh) checkout.
+Run `agy` once over SSH (or on the agent screen) to complete Google sign-in, and verify MCP registration with `agy mcp list`. Then check the worker service and run `rigmesh-ctl` against `/var/lib/rigmesh/state`:
+
+```sh
+sudo systemctl status rigmesh-worker
+rigmesh-ctl identity
+rigmesh-ctl peers --show-endpoints
+```
+
+### Pairing another device for remote control
+
+`rigmesh-worker.service` listens on `45120/tcp` (RM01), `45120/udp` (RM01 UDP), and `45121/udp` (LAN discovery/PIN pairing), with `ai_autonomy_tier` defaulting to `full` in `/var/lib/rigmesh/state/desktop_prefs.json` (set to `operator`, `observe`, or `off` to restrict access; paired peers can always trigger `agent_estop`).
+
+On the VM, open a timed 6-digit PIN pairing window attached to the running service:
+
+```sh
+rigmesh-ctl pair-lan --ttl 300
+```
+
+From another device on the same LAN or Tailscale network (with [Rigmesh](https://github.com/Valgorithms/rigmesh) installed):
+
+```sh
+php bin/rigmesh discover --target <vm-ip-or-tailscale-ip>
+php bin/rigmesh pair-lan --join --target <vm-ip-or-tailscale-ip> --pin <6-digit-pin> --label <device-name>
+```
+
+For cross-subnet or offline pairing, exchange JSON bundles with `rigmesh-ctl pair-offer --endpoint <vm-ip>:45120` and `pair-accept`. When running on Hyper-V `Default Switch`, the host reaches the VM directly over the virtual NAT network; join Tailscale (`sudo tailscale up`) or switch to an External Hyper-V vSwitch so other LAN/remote devices can reach it.
 
 ## Security and provenance rules
 
-- Keep the Ed25519 identity (`0600`) under `/var/lib/rigmesh/identity` and `PathConfinement` jails under `/var/lib/rigmesh/workspaces`.
+- Keep the Ed25519 identity and persistent state (`0600`) under `/var/lib/rigmesh/state` (and legacy keys under `/var/lib/rigmesh/identity`) and `PathConfinement` jails under `/var/lib/rigmesh/workspaces`.
 - Never store `.env`, production Discord tokens, SSIDs/BSSIDs, MAC/IP addresses, hostnames, or usernames in tracked files.
 - Label benchmark outputs from this VM honestly as virtualized/VM Linux (and WSL2 runs as `wsl2`), never as bare-metal hardware.

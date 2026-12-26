@@ -15,7 +15,7 @@ install -D -m 644 "$src/settings" "$t/etc/t3os/settings"
 if [ "${RIGMESH_PROFILE:-0}" = "1" ]; then
   install -D -m 644 "$t/etc/t3os/firewall.rigmesh.nft" "$t/etc/t3os/firewall.nft"
   if [ -n "${RIGMESH_ALLOWED_TCP:-}" ]; then
-    ports="22"
+    ports="22, 45120"
     old_ifs=$IFS
     IFS=,
     for p in $RIGMESH_ALLOWED_TCP; do
@@ -25,7 +25,7 @@ if [ "${RIGMESH_PROFILE:-0}" = "1" ]; then
       esac
     done
     IFS=$old_ifs
-    sed "s/set private_tcp { type inet_service; flags interval; elements = { 22 } }/set private_tcp { type inet_service; flags interval; elements = { $ports } }/" "$t/etc/t3os/firewall.nft" >"$t/etc/t3os/firewall.nft.tmp"
+    sed "s/set private_tcp { type inet_service; flags interval; elements = { 22, 45120 } }/set private_tcp { type inet_service; flags interval; elements = { $ports } }/" "$t/etc/t3os/firewall.nft" >"$t/etc/t3os/firewall.nft.tmp"
     mv "$t/etc/t3os/firewall.nft.tmp" "$t/etc/t3os/firewall.nft"
     chmod 644 "$t/etc/t3os/firewall.nft"
   fi
@@ -42,6 +42,7 @@ echo "$user ALL=(ALL) NOPASSWD:ALL" >"$t/etc/sudoers.d/90-t3os"
 chmod 440 "$t/etc/sudoers.d/90-t3os"
 chmod 755 "$t/usr/local/sbin/t3os-firstboot" "$t/usr/local/sbin/net-watchdog" "$t/usr/local/sbin/t3os-wifi" \
   "$t/usr/local/sbin/t3os-tailscale-join" "$t/usr/local/sbin/t3os-kernel-check" "$t/usr/local/sbin/t3os-desktop-setup" "$t/usr/local/bin/t3os-space" \
+  "$t/usr/local/bin/rigmesh-worker" "$t/usr/local/bin/rigmesh-ctl" \
   "$t/etc/networkd-dispatcher/routable.d/50-t3os-wifi-powersave" "$t/etc/update-motd.d/01-t3os" "$t/usr/local/lib/t3os/release" \
   "$t/usr/local/lib/t3os/console" "$t/usr/local/lib/t3os/panel" "$t/usr/local/bin/google-chrome"
 install -D -m 644 "$src/build-id" "$t/etc/t3os/build-id"

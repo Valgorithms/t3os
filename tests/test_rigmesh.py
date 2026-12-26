@@ -104,11 +104,13 @@ class RigmeshStaticTests(unittest.TestCase):
         self.assertIn("ip saddr @private4 accept", stock)
         self.assertNotIn("ip saddr @private4 accept", rigmesh)
         self.assertNotIn("ip6 saddr @private6 accept", rigmesh)
-        self.assertIn("set private_tcp", rigmesh)
+        self.assertIn("set private_tcp { type inet_service; flags interval; elements = { 22, 45120 } }", rigmesh)
+        self.assertIn("set private_udp { type inet_service; flags interval; elements = { 5353, 45120, 45121 } }", rigmesh)
         self.assertIn("ip saddr @private4 meta l4proto tcp ct original proto-dst @private_tcp accept", rigmesh)
         self.assertIn("ip6 saddr @private6 meta l4proto tcp ct original proto-dst @private_tcp accept", rigmesh)
+        self.assertIn("ip saddr @private4 meta l4proto udp ct original proto-dst @private_udp accept", rigmesh)
+        self.assertIn("ip6 saddr @private6 meta l4proto udp ct original proto-dst @private_udp accept", rigmesh)
         self.assertIn('iifname { "lo", "tailscale0" } accept', rigmesh)
-        self.assertIn("udp dport 5353 accept", rigmesh)
 
     def test_build_allows_rigmesh_config_keys(self):
         text = (STICK / "build.sh").read_text()
@@ -133,8 +135,25 @@ class RigmeshStaticTests(unittest.TestCase):
         self.assertIn("https://antigravity.google/cli/install.sh", script)
         self.assertIn(".gemini/config/AGENTS.md", script)
         self.assertIn("desktop_mcp.py", script)
+        self.assertIn("rigmesh_install_repo", script)
+        self.assertIn("rigmesh_configure_service", script)
+        self.assertIn("/var/lib/rigmesh/state", script)
+        self.assertIn("rigmesh-worker.service", script)
         for ext in ("curl", "mbstring", "openssl", "sockets", "sodium", "zip", "zlib"):
             self.assertIn(f'"{ext}"', script)
+
+        worker_unit = (STICK / "root/etc/systemd/system/rigmesh-worker.service").read_text()
+        self.assertIn("ExecStart=/usr/local/bin/rigmesh-worker", worker_unit)
+        self.assertNotIn("User=rigmesh", worker_unit)
+        self.assertNotIn("PrivateTmp=yes", worker_unit)
+
+        worker_bin = (STICK / "root/usr/local/bin/rigmesh-worker").read_text()
+        self.assertIn("--build-allow-remote", worker_bin)
+        self.assertIn("--discovery-port", worker_bin)
+
+        ctl_bin = (STICK / "root/usr/local/bin/rigmesh-ctl").read_text()
+        self.assertIn("--state-dir", ctl_bin)
+        self.assertIn("runuser -u", ctl_bin)
 
         updater = (STICK / "root/usr/local/bin/t3os-update-agents").read_text()
         self.assertIn("$HOME/.local/bin/agy", updater)
@@ -287,7 +306,7 @@ class RigmeshBuildAndLateTests(unittest.TestCase):
 
         rm_target = self.run_late("T3OS_USER=tester\nRIGMESH_PROFILE=1\nRIGMESH_USER=rigmesh\nRIGMESH_ALLOWED_TCP=47820,22\n")
         fw = (rm_target / "etc/t3os/firewall.nft").read_text()
-        self.assertIn("set private_tcp { type inet_service; flags interval; elements = { 22, 47820 } }", fw)
+        self.assertIn("set private_tcp { type inet_service; flags interval; elements = { 22, 45120, 47820 } }", fw)
         self.assertNotIn("ip saddr @private4 accept", fw)
         self.assertIn("Rigmesh worker profile", (rm_target / "etc/t3os/AGENTS.md").read_text())
 
@@ -302,36 +321,109 @@ class RigmeshFirewallTests(unittest.TestCase):
 
         def targets(addresses):
             hosts = [a.split("/")[0] + ("%eth0" if a.startswith("fe80") else "") for a in addresses]
-            return [f"{host}/{port}" for host in hosts for port in (22, 3000, *([] if ":" in host else [8080]))]
+            return [f"{host}/{port}" for host in hosts for port in (22, 3000, 45120, *([] if ":" in host else [8080]))]
 
+        nft_script = NFT_SCRIPT.replace('python3 -c "$serve" 22 3000 &', 'python3 -c "$serve" 22 3000 45120 &').replace(
+            "$'2\\n1'", "$'3\\n1'"
+        )
         links = [" ".join(map("=".join, side.items())) for side in (INTERNET, home, CONTAINER)]
         run = subprocess.run(
-            ISOLATED + ["bash", "-c", NFT_SCRIPT, "bash", str(rules_path), *links,
+            ISOLATED + ["bash", "-c", nft_script, "bash", str(rules_path), *links,
                         " ".join(targets(INTERNET)), " ".join(targets(home))],
             capture_output=True, text=True, timeout=60,
         )
         opened = [line.split(" ", 1) for line in run.stdout.splitlines()]
         return opened, targets(INTERNET), targets(home), run.stderr
 
-    def test_default_rigmesh_firewall_allows_only_ssh(self):
+    def probe_udp(self, rules_path: Path):
+        sets = re.findall(r"set private[46] \{.*?elements = \{(.*?)\}", rules_path.read_text())
+        nets = [ipaddress.ip_network(net.strip()) for part in sets for net in part.split(",")]
+        home = {f"{net[1]}/{net.max_prefixlen - 8}": f"{net[2]}/{net.max_prefixlen - 8}" for net in nets}
+        udp_script = r"""
+set -eu
+nft -f "$1"
+sysctl -qw net.ipv6.conf.default.accept_dad=0
+ip link set lo up
+declare -A pid
+at() { local name=$1; shift; nsenter -t "${pid[$name]}" -n "$@"; }
+link() {
+  unshare -n sleep 60 & pid[$1]=$!
+  until [[ $(readlink /proc/$!/ns/net) != "$(readlink /proc/$$/ns/net)" ]]; do sleep 0.02; done
+  at "$1" sysctl -qw net.ipv6.conf.default.accept_dad=0
+  ip link add "$1" type veth peer name eth0 netns "${pid[$1]}"
+  ip link set "$1" up
+  at "$1" ip link set eth0 up
+  for pair in $2; do
+    ip addr add "${pair%=*}" dev "$1"
+    at "$1" ip addr add "${pair#*=}" dev eth0
+  done
+}
+link internet "$2"
+link home "$3"
+python3 -c '
+import socket, sys, threading
+def serve(port):
+    s = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+    s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+    s.bind(("", port))
+    while True:
+        data, addr = s.recvfrom(64)
+        s.sendto(data, addr)
+for p in sys.argv[1:]: threading.Thread(target=serve, args=[int(p)], daemon=True).start()
+import time; time.sleep(5)
+' 5353 45120 45121 9999 &
+sleep 0.2
+probe='import socket, sys
+for target in sys.argv[2].split():
+    host, port = target.split("/")
+    fam = socket.AF_INET6 if ":" in host else socket.AF_INET
+    s = socket.socket(fam, socket.SOCK_DGRAM)
+    s.settimeout(0.4)
+    try:
+        s.sendto(b"ok", (host, int(port)))
+        if s.recvfrom(16)[0] == b"ok": print(sys.argv[1], target)
+    except OSError: pass
+    finally: s.close()'
+at internet python3 -c "$probe" internet "$4"
+at home python3 -c "$probe" home "$5"
+"""
+        def targets(addresses):
+            hosts = [a.split("/")[0] for a in addresses if not a.startswith("fe80")]
+            return [f"{host}/{port}" for host in hosts for port in (5353, 45120, 45121, 9999)]
+
+        links = [" ".join(map("=".join, side.items())) for side in (INTERNET, home)]
+        run = subprocess.run(
+            ISOLATED + ["bash", "-c", udp_script, "bash", str(rules_path), *links,
+                        " ".join(targets(INTERNET)), " ".join(targets(home))],
+            capture_output=True, text=True, timeout=60,
+        )
+        opened = [line.split(" ", 1) for line in run.stdout.splitlines()]
+        return opened, targets(INTERNET), targets(home), run.stderr
+
+    def test_default_rigmesh_firewall_allows_ssh_and_rigmesh_ports(self):
         opened, inet_targets, home_targets, err = self.probe(RIGMESH_FIREWALL)
         self.assertEqual([t for who, t in opened if who == "home"],
-                         [t for t in home_targets if t.endswith("/22")], err)
+                         [t for t in home_targets if t.endswith(("/22", "/45120"))], err)
         self.assertEqual([t for who, t in opened if who == "internet"],
                          [t for t in inet_targets if t.endswith("/22")], err)
+
+        u_opened, u_inet, u_home, u_err = self.probe_udp(RIGMESH_FIREWALL)
+        self.assertEqual([t for who, t in u_opened if who == "home"],
+                         [t for t in u_home if t.endswith(("/5353", "/45120", "/45121"))], u_err)
+        self.assertEqual([t for who, t in u_opened if who == "internet"], [], u_err)
 
     def test_rigmesh_firewall_allows_opted_in_private_tcp_port(self):
         with tempfile.TemporaryDirectory() as tmp:
             custom = Path(tmp, "firewall.nft")
             updated = RIGMESH_FIREWALL.read_text().replace(
-                "set private_tcp { type inet_service; flags interval; elements = { 22 } }",
-                "set private_tcp { type inet_service; flags interval; elements = { 22, 3000 } }",
+                "set private_tcp { type inet_service; flags interval; elements = { 22, 45120 } }",
+                "set private_tcp { type inet_service; flags interval; elements = { 22, 45120, 3000 } }",
             )
-            self.assertIn("elements = { 22, 3000 }", updated)
+            self.assertIn("elements = { 22, 45120, 3000 }", updated)
             custom.write_text(updated)
             opened, inet_targets, home_targets, err = self.probe(custom)
             self.assertEqual([t for who, t in opened if who == "home"],
-                             [t for t in home_targets if t.endswith(("/22", "/3000"))], err)
+                             [t for t in home_targets if t.endswith(("/22", "/45120", "/3000"))], err)
             self.assertEqual([t for who, t in opened if who == "internet"],
                              [t for t in inet_targets if t.endswith("/22")], err)
 
