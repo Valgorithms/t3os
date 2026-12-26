@@ -114,6 +114,22 @@ if "default_tools_approval_mode" not in s.split(head, 1)[1].split("\n[", 1)[0]:
     s = s.replace(head, head + 'default_tools_approval_mode = "approve"\n', 1)
 p.write_text(s)
 PY
+r 'if [ -x ~/.local/bin/agy ] || [ -d ~/.gemini ]; then
+     mkdir -p ~/.gemini/config && chmod 700 ~/.gemini ~/.gemini/config &&
+     ln -sfn /etc/t3os/AGENTS.md ~/.gemini/config/AGENTS.md &&
+     python3 - <<'\''PY'\''
+import json, os
+from pathlib import Path
+cfg = Path.home() / ".gemini/config/mcp_config.json"
+data = json.loads(cfg.read_text()) if cfg.exists() and cfg.read_text().strip() else {}
+data.setdefault("mcpServers", {})["desktop"] = {
+    "command": "/usr/bin/python3",
+    "args": ["/usr/local/lib/t3os/desktop_mcp.py"],
+}
+cfg.write_text(json.dumps(data, indent=2) + "\n")
+os.chmod(cfg, 0o600)
+PY
+   fi'
 
 # Linux keeps new files in memory for up to 30 seconds. Without this, a pulled plug right
 # after the setup leaves them empty, also the t3os command.

@@ -126,8 +126,22 @@ class RigmeshStaticTests(unittest.TestCase):
         self.assertIn("/var/lib/rigmesh", script)
         self.assertIn('version_compare(PHP_VERSION, "8.6.0", "<")', script)
         self.assertIn('hash_file("sha384"', script)
+        self.assertIn("rigmesh_build_php_from_source", script)
+        self.assertIn("sha256sum", script)
+        self.assertIn("www.php.net/releases/index.php?json&version=8.6", script)
+        self.assertIn("rigmesh_antigravity", script)
+        self.assertIn("https://antigravity.google/cli/install.sh", script)
+        self.assertIn(".gemini/config/AGENTS.md", script)
+        self.assertIn("desktop_mcp.py", script)
         for ext in ("curl", "mbstring", "openssl", "sockets", "sodium", "zip", "zlib"):
             self.assertIn(f'"{ext}"', script)
+
+        updater = (STICK / "root/usr/local/bin/t3os-update-agents").read_text()
+        self.assertIn("$HOME/.local/bin/agy", updater)
+        self.assertIn("update", updater)
+
+        space = (STICK / "root/usr/local/bin/t3os-space").read_text()
+        self.assertRegex(space, r'AGENTS\s*=\s*\{[^}]*"agy"')
 
     def test_hyperv_script_safety_and_syntax(self):
         text = HYPERV_SCRIPT.read_text()
