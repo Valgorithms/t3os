@@ -309,9 +309,12 @@ class RigmeshFirewallTests(unittest.TestCase):
     def test_rigmesh_firewall_allows_opted_in_private_tcp_port(self):
         with tempfile.TemporaryDirectory() as tmp:
             custom = Path(tmp, "firewall.nft")
-            custom.write_text(
-                RIGMESH_FIREWALL.read_text().replace("elements = { 22 }    # SSH", "elements = { 22, 3000 }    # SSH")
+            updated = RIGMESH_FIREWALL.read_text().replace(
+                "set private_tcp { type inet_service; flags interval; elements = { 22 } }",
+                "set private_tcp { type inet_service; flags interval; elements = { 22, 3000 } }",
             )
+            self.assertIn("elements = { 22, 3000 }", updated)
+            custom.write_text(updated)
             opened, inet_targets, home_targets, err = self.probe(custom)
             self.assertEqual([t for who, t in opened if who == "home"],
                              [t for t in home_targets if t.endswith(("/22", "/3000"))], err)

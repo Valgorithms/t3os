@@ -1,4 +1,4 @@
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2154 # $apt is defined by t3os-firstboot
 # Opt-in Rigmesh worker provisioning, sourced by t3os-firstboot when
 # RIGMESH_PROFILE=1. Expects $apt (apt-get command array) from t3os-firstboot.
 
