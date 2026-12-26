@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ -r /etc/t3os/settings ]]; then
+  # shellcheck disable=SC1091
+  source /etc/t3os/settings
+fi
+if [[ -r /etc/t3os/rigmesh-worker.env ]]; then
+  # shellcheck disable=SC1091
+  source /etc/t3os/rigmesh-worker.env
+fi
+
+RIGMESH_USER=${RIGMESH_USER:-rigmesh}
+RIGMESH_DIR=${RIGMESH_DIR:-/opt/rigmesh}
+RIGMESH_STATE_DIR=${RIGMESH_STATE_DIR:-/var/lib/rigmesh/state}
+
+current_user=$(id -un)
+if [[ $current_user == "$RIGMESH_USER" ]]; then
+  exec /usr/local/bin/php "$RIGMESH_DIR/bin/rigmesh" --state-dir "$RIGMESH_STATE_DIR" "$@"
+elif [[ $EUID -eq 0 ]]; then
+  exec runuser -u "$RIGMESH_USER" -- /usr/local/bin/php "$RIGMESH_DIR/bin/rigmesh" --state-dir "$RIGMESH_STATE_DIR" "$@"
+else
+  exec sudo -u "$RIGMESH_USER" /usr/local/bin/php "$RIGMESH_DIR/bin/rigmesh" --state-dir "$RIGMESH_STATE_DIR" "$@"
+fi

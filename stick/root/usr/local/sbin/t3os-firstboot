@@ -81,6 +81,10 @@ name() {
 . /usr/local/lib/t3os/storage.sh
 # shellcheck source=stick/root/usr/local/lib/t3os/packages.sh
 . /usr/local/lib/t3os/packages.sh
+if [[ -r /usr/local/lib/t3os/rigmesh.sh ]]; then
+  # shellcheck source=stick/root/usr/local/lib/t3os/rigmesh.sh
+  . /usr/local/lib/t3os/rigmesh.sh
+fi
 
 # Chrony can take a long time or fail (one PC was 7 hours fast). A failed check
 # does not stop setup.
@@ -253,6 +257,9 @@ try_step tailscale_join "installing Tailscale"
 step packages "installing packages (do not turn the PC off)"
 current=prepare_user
 prepare_user
+if [[ ${RIGMESH_PROFILE:-0} == 1 ]]; then
+  rigmesh_firstboot_step
+fi
 # The agent screen and the dev tools take the longest, so the dev tools install next to the
 # other steps. Only two at a time: the Codex installer stops a download after 5 minutes,
 # and a slow line must not reach that. The login screen shows the other steps, and then the

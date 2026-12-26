@@ -19,3 +19,6 @@ out=$(tailscale up --auth-key="file:$key" \
 }
 tailscale set --auto-update || true
 rm -f "$key"
+if [ "${RIGMESH_PROFILE:-0}" = "1" ] && [ -x /usr/local/sbin/t3os-tailscale-apply ]; then
+  /usr/local/sbin/t3os-tailscale-apply || true
+fi

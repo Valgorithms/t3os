@@ -1,0 +1,14 @@
+[Unit]
+Description=Rigmesh Tailscale boot configuration
+After=network-online.target tailscaled.service t3os-tailscale.service
+Wants=network-online.target tailscaled.service
+Before=rigmesh-worker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=-/etc/t3os/tailscale.env
+ExecStart=/usr/local/sbin/t3os-tailscale-apply
+
+[Install]
+WantedBy=multi-user.target

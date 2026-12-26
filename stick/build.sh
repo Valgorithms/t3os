@@ -153,6 +153,7 @@ allowed = {
     "T3OS_HOSTNAME_PREFIX", "T3OS_TIMEZONE", "T3OS_PASSWORD_HASH", "T3CODE_CHANNEL",
     "WIFI_SSID", "WIFI_PASS_FILE", "WIFI_PASS", "TS_AUTHKEY_FILE", "TS_AUTHKEY",
     "TS_TAGS", "T3OS_HOME", "EXTRA_CMDLINE", "T3OS_INSTALL_PING", "DO_NOT_TRACK", "T3OS_LAYER",
+    "RIGMESH_PROFILE", "RIGMESH_USER", "RIGMESH_ALLOWED_TCP",
 }
 with open(sys.argv[1]) as f:
     for line_no, line in enumerate(f, 1):
@@ -206,9 +207,31 @@ for n in "$prefix" "${T3OS_HOSTNAME:-ok}"; do
 done
 channel=${T3CODE_CHANNEL:-stable}
 [[ $channel =~ ^(stable|nightly|preview)$ ]] || fail "T3CODE_CHANNEL must be stable, nightly, or preview"
+rigmesh_profile=${RIGMESH_PROFILE:-0}
+[[ $rigmesh_profile =~ ^(0|1)$ ]] || fail "RIGMESH_PROFILE must be 0 or 1"
+rigmesh_user=${RIGMESH_USER:-rigmesh}
+rigmesh_allowed_tcp=${RIGMESH_ALLOWED_TCP:-}
+if [[ $rigmesh_profile == 1 ]]; then
+  [[ $rigmesh_user =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || fail "RIGMESH_USER '$rigmesh_user' is not a valid Linux user name: use a-z, 0-9, _ and -"
+  case $rigmesh_user in root | admin | backup | games | news | mail | man | list | staff | users | operator | sync | sys | bin | daemon | \
+    audio | video | voice | input | proxy | ftp | ssh | sudo | adm | kvm | maas | render | scanner | fuse | bind | nobody)
+    fail "Ubuntu reserves the user name '$rigmesh_user'; set RIGMESH_USER to another name" ;;
+  esac
+  [[ $rigmesh_user != "$user" ]] || fail "RIGMESH_USER must be different from T3OS_USER so the worker stays unprivileged"
+  if [[ -n $rigmesh_allowed_tcp ]]; then
+    IFS=',' read -ra _rm_ports <<<"$rigmesh_allowed_tcp"
+    for _rm_port in "${_rm_ports[@]}"; do
+      [[ $_rm_port =~ ^[0-9]+$ ]] && ((10#$_rm_port >= 1 && 10#$_rm_port <= 65535)) ||
+        fail "RIGMESH_ALLOWED_TCP entry '$_rm_port' must be a TCP port from 1 to 65535"
+    done
+  fi
+fi
 # Either variable turns the ping off. An unclear value does too.
+# Rigmesh profile defaults T3OS_INSTALL_PING to 0 unless explicitly overridden.
 ping=1
-[[ ${T3OS_INSTALL_PING:-1} == 1 ]] || ping=0
+[[ $rigmesh_profile != 1 ]] || ping=0
+[[ -z ${T3OS_INSTALL_PING+x} || ${T3OS_INSTALL_PING} == 1 ]] || ping=0
+[[ ${T3OS_INSTALL_PING:-} != 1 ]] || ping=1
 [[ ${DO_NOT_TRACK:-0} =~ ^(0|false)$ ]] || ping=0
 zone=${T3OS_TIMEZONE:-$(readlink /etc/localtime 2>/dev/null | sed -n 's|.*zoneinfo/||p' || true)}
 zone=${zone:-UTC}
@@ -297,6 +320,9 @@ cp "$keys/ssh_host_ed25519_key" "$keys/ssh_host_ed25519_key.pub" "$stage/t3os/"
   echo "T3CODE_CHANNEL=$channel"
   echo "T3OS_INSTALL_PING=$ping"
   echo "T3OS_LOCK_PASSWORD=$([[ -n ${T3OS_PASSWORD_HASH:-} ]] && echo 0 || echo 1)"
+  echo "RIGMESH_PROFILE=$rigmesh_profile"
+  echo "RIGMESH_USER=$rigmesh_user"
+  echo "RIGMESH_ALLOWED_TCP=$rigmesh_allowed_tcp"
 } >"$stage/t3os/settings"
 # Any valid hash when there is none: late.sh locks the password then.
 hash=${T3OS_PASSWORD_HASH:-'$6$t3oslocked$U93gyTsCzTbERqNO60rU5PnMWUpYILx2cUWJBeZ0wnRII1qW6Hu/beGK8UmDz0ox0xBFgf8hijKHsNDRkk5y9/'}

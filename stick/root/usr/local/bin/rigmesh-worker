@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ -r /etc/t3os/settings ]]; then
+  # shellcheck disable=SC1091
+  source /etc/t3os/settings
+fi
+if [[ -r /etc/t3os/rigmesh-worker.env ]]; then
+  # shellcheck disable=SC1091
+  source /etc/t3os/rigmesh-worker.env
+fi
+
+RIGMESH_DIR=${RIGMESH_DIR:-/opt/rigmesh}
+RIGMESH_STATE_DIR=${RIGMESH_STATE_DIR:-/var/lib/rigmesh/state}
+RIGMESH_WORKSPACES=${RIGMESH_WORKSPACES:-/var/lib/rigmesh/workspaces}
+RIGMESH_CACHE=${RIGMESH_CACHE:-/var/lib/rigmesh/cache}
+RIGMESH_LISTEN=${RIGMESH_LISTEN:-0.0.0.0:45120}
+RIGMESH_DISCOVERY_PORT=${RIGMESH_DISCOVERY_PORT:-45121}
+RIGMESH_LABEL=${RIGMESH_LABEL:-$(hostname -s)}
+RIGMESH_JOBS_CONCURRENCY=${RIGMESH_JOBS_CONCURRENCY:-2}
+export DISPLAY=${DISPLAY:-:99}
+
+if [[ ! -f "$RIGMESH_DIR/bin/rigmesh" ]]; then
+  echo "rigmesh-worker: missing $RIGMESH_DIR/bin/rigmesh" >&2
+  exit 1
+fi
+
+extra_args=()
+if [[ -n ${RIGMESH_SERVE_EXTRA_ARGS:-} ]]; then
+  read -r -a extra_args <<<"$RIGMESH_SERVE_EXTRA_ARGS"
+fi
+
+exec /usr/local/bin/php "$RIGMESH_DIR/bin/rigmesh" \
+  --state-dir "$RIGMESH_STATE_DIR" \
+  serve \
+  --listen "$RIGMESH_LISTEN" \
+  --discovery-port "$RIGMESH_DISCOVERY_PORT" \
+  --label "$RIGMESH_LABEL" \
+  --no-auto-update \
+  --enable-build \
+  --build-workspace-root "$RIGMESH_WORKSPACES" \
+  --build-cache-dir "$RIGMESH_CACHE" \
+  --build-allow-remote \
+  --jobs-file "$RIGMESH_STATE_DIR/jobs.json" \
+  --jobs-concurrency "$RIGMESH_JOBS_CONCURRENCY" \
+  "${extra_args[@]}"
